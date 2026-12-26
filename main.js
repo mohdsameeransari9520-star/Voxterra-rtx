@@ -6,7 +6,14 @@ import { PhysicsSystem } from './physics.js';
 import { AudioSystem } from './audio.js';
 import { WorldSystem } from './world.js';
 
-// Core Setup
+const isTouchDevice =
+  'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 820;
+
+// 3D SVG Icons for PC / Mobile Mode Toggle
+const SVG_MOBILE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="6" y="2" width="12" height="20" rx="2" fill="#8ad8ff" stroke="#18222c" stroke-width="2"/><rect x="8" y="5" width="8" height="12" fill="#2b5a84"/><circle cx="12" cy="19.5" r="1" fill="#18222c"/></svg>`;
+const SVG_PC = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="2" y="3" width="20" height="14" rx="2" fill="#8ad8ff" stroke="#18222c" stroke-width="2"/><rect x="4" y="5" width="16" height="10" fill="#2b5a84"/><path d="M8 21h8M12 17v4" stroke="#d8e2ec" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+
+// Core Setup (Full Ultra Quality)
 const container = document.getElementById('game-container');
 const scene = new THREE.Scene();
 
@@ -14,7 +21,7 @@ const camera = new THREE.PerspectiveCamera(
   75,
   window.innerWidth / window.innerHeight,
   0.1,
-  300
+  240
 );
 camera.rotation.order = 'YXZ';
 
@@ -34,16 +41,14 @@ const physics = new PhysicsSystem(scene, blockSystem, audio);
 const world = new WorldSystem(scene, blockSystem, shaderSystem);
 const mobSystem = new MobSystem(scene, world, physics, audio);
 
-// Dynamic Held Light (illuminates blocks AND mobs when holding Lantern/Torch/Lava/Glowstone!)
+// Dynamic Held Light
 const heldLight = new THREE.PointLight(0xffbb55, 0, 12, 1.4);
 heldLight.visible = false;
 scene.add(heldLight);
 
-// Procedural Sky PMREM Environment Map so Mobs (Iron Golem, Slime, Blaze) & Shiny Blocks catch real sky/sunset reflections!
+// Procedural Sky PMREM Environment Map (Built on start & time/graphics change—zero frame-freeze!)
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
-pmremGenerator.compileEquirectangularShader();
 const envScene = new THREE.Scene();
-const envSkyGeo = new THREE.SphereGeometry(20, 16, 12);
 const envSkyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide,
   uniforms: {
@@ -62,18 +67,14 @@ const envSkyMat = new THREE.ShaderMaterial({
     }
   `,
 });
-envScene.add(new THREE.Mesh(envSkyGeo, envSkyMat));
+envScene.add(new THREE.Mesh(new THREE.SphereGeometry(16, 12, 8), envSkyMat));
 let currentEnvRT = null;
-let envUpdateTimer = 999;
 
-function rebuildEnvironmentMap(force = false) {
+function rebuildEnvironmentMap() {
   if (settings.graphics === 'performance') {
     scene.environment = null;
     return;
   }
-  if (!force && envUpdateTimer < 1.2) return;
-  envUpdateTimer = 0;
-
   envSkyMat.uniforms.uZenith.value.copy(shaderSystem.uniforms.uSkyZenith.value);
   envSkyMat.uniforms.uHorizon.value.copy(shaderSystem.uniforms.uSkyHorizon.value);
   const day = 1.0 - shaderSystem.uniforms.uNightFactor.value;
@@ -85,10 +86,6 @@ function rebuildEnvironmentMap(force = false) {
   scene.environment = currentEnvRT.texture;
 }
 
-/**
- * Applies Ultra / Balanced / Performance shader settings directly to EVERY Mob mesh
- * (Shadows, Normal Map depth, Sky Reflections, Emissive Glow, and Wet Water Sheen!)
- */
 function syncMobGraphics(mob, isWet = false) {
   const preset = settings.graphics;
   const allowShadow = preset !== 'performance' && settings.shadows !== 'off';
@@ -105,7 +102,7 @@ function syncMobGraphics(mob, isWet = false) {
     if (!mat) return;
     if (mat.normalScale) mat.normalScale.set(normalAmp, normalAmp);
     mat.envMapIntensity = isWet ? envAmp * 1.45 : envAmp;
-    if (!mob.def.emissive && !mob.def.translucent && Math.abs(mat.roughness - targetRough) > 0.04) {
+    if (!mob.def.emissive && !mob.def.translucent) {
       mat.roughness = targetRough;
     }
   });
@@ -114,6 +111,7 @@ function syncMobGraphics(mob, isWet = false) {
 function applyGraphicsToAllMobs() {
   for (const mob of mobSystem.mobs) {
     const isWet = mob.pos.y < world.waterLevel + 0.35;
+    mob._wasWet = isWet;
     syncMobGraphics(mob, isWet);
   }
 }
@@ -125,10 +123,7 @@ const highlightBox = new THREE.LineSegments(highlightGeo, highlightMat);
 highlightBox.visible = false;
 scene.add(highlightBox);
 
-// Game State & Settings
-const isTouchDevice =
-  'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 820;
-
+// Full Ultra Default Settings (Powered smoothly by 6-Chunk Streaming!)
 const settings = {
   graphics: 'ultra',
   controlMode: isTouchDevice ? 'mobile' : 'pc',
@@ -148,20 +143,18 @@ let slowMo = false;
 let activeInvCategory = 'all';
 let selectedSlot = 0;
 
-// 9-Slot Hotbar (Blocks + Creeper Spawn Egg ready right away!)
 const hotbarSlots = [
-  { type: 'block', id: 1 },        // Grass
-  { type: 'block', id: 14 },       // Oak Planks
-  { type: 'block', id: 7 },        // Stone Bricks
-  { type: 'block', id: 33 },       // Glass
-  { type: 'block', id: 27 },       // Sand
-  { type: 'block', id: 38 },       // Lantern
-  { type: 'block', id: 47 },       // Slime Block
-  { type: 'block', id: 50 },       // TNT
-  { type: 'mob', key: 'creeper' }, // Creeper Spawn Egg
+  { type: 'block', id: 1 },
+  { type: 'block', id: 14 },
+  { type: 'block', id: 7 },
+  { type: 'block', id: 33 },
+  { type: 'block', id: 27 },
+  { type: 'block', id: 38 },
+  { type: 'block', id: 47 },
+  { type: 'block', id: 50 },
+  { type: 'mob', key: 'creeper' },
 ];
 
-// Player Physics State
 const player = {
   pos: new THREE.Vector3(0.5, 12, 3.5),
   vel: new THREE.Vector3(),
@@ -174,11 +167,10 @@ const player = {
   inWater: false,
 };
 
-// Input State
 const keys = {};
 const mobileMove = { x: 0, y: 0, sprint: false };
 let pointerLocked = false;
-let currentTarget = null; // { kind: 'block'|'mob', ... }
+let currentTarget = null;
 
 // UI Elements
 const startScreen = document.getElementById('start-screen');
@@ -186,14 +178,11 @@ const startPcBtn = document.getElementById('start-pc-btn');
 const startMobileBtn = document.getElementById('start-mobile-btn');
 const btnPlay = document.getElementById('btn-play');
 const hud = document.getElementById('hud');
-const hudStats = document.getElementById('hud-stats');
-const hudTime = document.getElementById('hud-time');
 const btnModeToggle = document.getElementById('btn-mode-toggle');
 const btnSlowMoHud = document.getElementById('btn-slowmo-hud');
 const btnInventoryHud = document.getElementById('btn-inventory-hud');
 const btnSettingsHud = document.getElementById('btn-settings-hud');
 const mobileControls = document.getElementById('mobile-controls');
-const targetInfo = document.getElementById('target-info');
 const toastEl = document.getElementById('toast-message');
 const hotbarEl = document.getElementById('hotbar');
 const hotbarLabel = document.getElementById('hotbar-label');
@@ -203,12 +192,17 @@ const invTabs = document.getElementById('inventory-tabs');
 const invPreview = document.getElementById('inventory-hotbar-preview');
 const settingsModal = document.getElementById('settings-modal');
 
+const setGraphicsEl = document.getElementById('set-graphics');
+const setShadowsEl = document.getElementById('set-shadows');
+const setPhysicsEl = document.getElementById('set-physics');
+const setRenderEl = document.getElementById('set-render-dist');
+
 let toastTimer = null;
 function showToast(msg) {
   toastEl.textContent = msg;
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1500);
 }
 
 function formatClock(t) {
@@ -257,8 +251,7 @@ function renderHotbar() {
 function renderInventoryGrid() {
   invGrid.innerHTML = '';
 
-  const showBlocks = activeInvCategory !== 'mobs';
-  if (showBlocks) {
+  if (activeInvCategory !== 'mobs') {
     const filtered =
       activeInvCategory === 'all'
         ? BLOCKS
@@ -298,24 +291,23 @@ function applyControlMode(mode) {
   settings.controlMode = mode;
   const isMobile = mode === 'mobile';
 
-  startPcBtn.classList.toggle('active', !isMobile);
-  startMobileBtn.classList.toggle('active', isMobile);
-  btnModeToggle.textContent = isMobile ? '📱 Mobile Mode' : '💻 PC Mode';
+  startPcBtn.classList.toggle('mc-active', !isMobile);
+  startMobileBtn.classList.toggle('mc-active', isMobile);
+  btnModeToggle.innerHTML = isMobile ? SVG_MOBILE : SVG_PC;
+  btnModeToggle.title = isMobile ? 'Mobile Mode (Click for PC)' : 'PC Mode (Click for Mobile)';
 
   const setModeSelect = document.getElementById('set-control-mode');
   if (setModeSelect) setModeSelect.value = mode;
 
-  if (gameStarted && !modalOpen) {
-    mobileControls.classList.toggle('hidden', !isMobile);
+  // Hide ALL on-screen touch controls in PC Mode
+  if (gameStarted && !modalOpen && isMobile) {
+    mobileControls.classList.remove('hidden');
   } else {
     mobileControls.classList.add('hidden');
   }
 
   if (isMobile && document.pointerLockElement) {
     document.exitPointerLock?.();
-  }
-  if (gameStarted) {
-    showToast(isMobile ? 'Mobile Mode: On-screen controls ON' : 'PC Mode: Click game to lock mouse');
   }
 }
 
@@ -362,17 +354,20 @@ function resetWorld() {
   player.vel.set(0, 0, 0);
   player.yaw = 0;
   player.pitch = -0.05;
+  world.updateActiveChunks(player.pos, true);
   showToast('World Reset!');
 }
 
 // Initial World Boot
 world.generate();
 mobSystem.spawnInitialMobs();
+physics.setDetail(settings.physics);
 shaderSystem.setGraphicsPreset(settings.graphics);
+shaderSystem.setShadowQuality(settings.shadows);
 world.setGraphicsPreset(settings.graphics);
 shaderSystem.setRenderDistance(settings.renderDist);
 shaderSystem.update(0, settings.timeOfDay, new THREE.Vector3(0, 10, 0));
-rebuildEnvironmentMap(true);
+rebuildEnvironmentMap();
 applyGraphicsToAllMobs();
 applyControlMode(settings.controlMode);
 renderHotbar();
@@ -380,21 +375,19 @@ renderInventoryGrid();
 
 const initialY = world.getSurfaceHeight(0, 3);
 player.pos.set(0.5, initialY + 0.1, 3.5);
+world.updateActiveChunks(player.pos, true);
 
-// Raycast Targeting (Checks BOTH Voxels AND Living Mobs!)
+// Raycast Targeting (Scans ONLY the 6 active chunks!)
 const raycaster = new THREE.Raycaster();
 const centerNDC = new THREE.Vector2(0, 0);
 
 function updateRaycastTarget() {
   raycaster.setFromCamera(centerNDC, camera);
-  raycaster.far = 7.0;
+  raycaster.far = 6.5;
 
-  // Check mobs first
-  const mobTargets = mobSystem.getRaycastTargets();
-  const mobHits = raycaster.intersectObjects(mobTargets, true);
+  const mobHits = raycaster.intersectObjects(mobSystem.getRaycastTargets(), true);
   const nearestMob = mobHits.length > 0 ? mobHits[0] : null;
 
-  // Check solid voxel meshes
   const blockHits = raycaster.intersectObjects(world.getRaycastMeshes(), false);
   const nearestBlock = blockHits.length > 0 ? blockHits[0] : null;
 
@@ -403,7 +396,6 @@ function updateRaycastTarget() {
     if (mob && !mob.dead) {
       currentTarget = { kind: 'mob', mob, point: nearestMob.point, dist: nearestMob.distance };
       highlightBox.visible = false;
-      targetInfo.textContent = `${mob.def.name} (${Math.ceil(mob.hp)} HP)`;
       return;
     }
   }
@@ -417,28 +409,17 @@ function updateRaycastTarget() {
       const normal = nearestBlock.face
         ? nearestBlock.face.normal.clone().round()
         : new THREE.Vector3(0, 1, 0);
-      currentTarget = {
-        kind: 'block',
-        x: bx,
-        y: by,
-        z: bz,
-        blockId,
-        normal,
-        dist: nearestBlock.distance,
-      };
+      currentTarget = { kind: 'block', x: bx, y: by, z: bz, blockId, normal, dist: nearestBlock.distance };
       highlightBox.visible = true;
       highlightBox.position.set(bx + 0.5, by + 0.5, bz + 0.5);
-      targetInfo.textContent = blockSystem.getBlockDef(blockId).name;
       return;
     }
   }
 
   currentTarget = null;
   highlightBox.visible = false;
-  targetInfo.textContent = '';
 }
 
-// Actions: Break / Attack & Place / Spawn Mob
 function performPrimaryAction() {
   if (!gameStarted || modalOpen) return;
   audio.init();
@@ -456,24 +437,13 @@ function performPrimaryAction() {
 
   const { x, y, z, blockId } = currentTarget;
   const def = blockSystem.getBlockDef(blockId);
-  if (def.unbreakable) {
-    showToast('Bedrock is unbreakable!');
-    return;
-  }
+  if (def.unbreakable) return;
 
-  // TNT ignites immediately into a chain-reaction physics blast!
   if (def.explosive) {
     world.removeBlockRaw(x, y, z);
     world.rebuildDirtyMeshes();
     physics.spawnBlockDebris(blockId, x, y, z, 10, 5);
-    physics.pendingTNT.push({
-      x: x + 0.5,
-      y: y + 0.5,
-      z: z + 0.5,
-      fuse: 0.35,
-      world,
-      mobSystem,
-    });
+    physics.pendingTNT.push({ x: x + 0.5, y: y + 0.5, z: z + 0.5, fuse: 0.35, world, mobSystem });
     showToast('TNT Ignited!');
     audio.playMobSound('creeper', 'hiss');
     return;
@@ -482,24 +452,16 @@ function performPrimaryAction() {
   world.removeBlockRaw(x, y, z);
   world.rebuildDirtyMeshes();
   audio.playBreak(def.sound);
-  physics.spawnBlockDebris(blockId, x, y, z, def.shatter ? 14 : 9, def.shatter ? 5.8 : 4.2);
-
-  // Trigger granular sand/gravel fall + Teardown structural collapse!
+  physics.spawnBlockDebris(blockId, x, y, z, def.shatter ? 12 : 8, def.shatter ? 5.5 : 4.2);
   physics.triggerGranularFall(world, x, y, z);
   physics.checkStructuralCollapse(world, x, y, z);
 }
 
 function playerOverlapsBlock(bx, by, bz) {
-  const minX = player.pos.x - player.radius;
-  const maxX = player.pos.x + player.radius;
-  const minY = player.pos.y;
-  const maxY = player.pos.y + player.height;
-  const minZ = player.pos.z - player.radius;
-  const maxZ = player.pos.z + player.radius;
   return (
-    bx < maxX && bx + 1 > minX &&
-    by < maxY && by + 1 > minY &&
-    bz < maxZ && bz + 1 > minZ
+    bx < player.pos.x + player.radius && bx + 1 > player.pos.x - player.radius &&
+    by < player.pos.y + player.height && by + 1 > player.pos.y &&
+    bz < player.pos.z + player.radius && bz + 1 > player.pos.z - player.radius
   );
 }
 
@@ -524,9 +486,7 @@ function performSecondaryAction() {
     if (spawned) {
       syncMobGraphics(spawned, spawned.pos.y < world.waterLevel + 0.35);
       audio.playMobSound(slot.key, 'idle');
-      showToast(`Spawned ${spawned.def.name}!`);
-    } else {
-      showToast('Max mob limit reached');
+      showToast(`Spawned ${spawned.def.name}`);
     }
     return;
   }
@@ -543,13 +503,11 @@ function performSecondaryAction() {
   world.setBlock(px, py, pz, slot.id);
   audio.playPlace(def.sound);
 
-  // Drop sand/gravel immediately if placed in mid-air
   if (def.granular && !world.isSolid(px, py - 1, pz)) {
     physics.triggerGranularFall(world, px, py - 1, pz);
   }
 }
 
-// Player Movement & Voxel Collision Solver
 function checkPlayerCollision(pos) {
   const minX = Math.floor(pos.x - player.radius);
   const maxX = Math.floor(pos.x + player.radius);
@@ -569,17 +527,14 @@ function checkPlayerCollision(pos) {
 }
 
 function updatePlayer(dt) {
-  let moveF = 0;
-  let moveR = 0;
-  let wantJump = false;
-  let sprinting = false;
+  let moveF = 0, moveR = 0, wantJump = false, sprinting = false;
 
   if (settings.controlMode === 'pc') {
     if (keys['KeyW'] || keys['ArrowUp']) moveF += 1;
     if (keys['KeyS'] || keys['ArrowDown']) moveF -= 1;
     if (keys['KeyD'] || keys['ArrowRight']) moveR += 1;
     if (keys['KeyA'] || keys['ArrowLeft']) moveR -= 1;
-    wantJump = !!(keys['Space']);
+    wantJump = !!keys['Space'];
     sprinting = !!(keys['ShiftLeft'] || keys['ShiftRight']);
   } else {
     moveF = -mobileMove.y;
@@ -588,25 +543,13 @@ function updatePlayer(dt) {
     sprinting = mobileMove.sprint;
   }
 
-  // Forward / right on XZ plane from yaw
   const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
-  const wish = new THREE.Vector3()
-    .addScaledVector(forward, moveF)
-    .addScaledVector(right, moveR);
+  const wish = new THREE.Vector3().addScaledVector(forward, moveF).addScaledVector(right, moveR);
   if (wish.lengthSq() > 1) wish.normalize();
 
-  // Check water immersion & block underfoot
-  const footBlock = world.getBlock(
-    Math.floor(player.pos.x),
-    Math.floor(player.pos.y - 0.1),
-    Math.floor(player.pos.z)
-  );
-  const liquidHere = world.isLiquid(
-    Math.floor(player.pos.x),
-    Math.floor(player.pos.y + 0.5),
-    Math.floor(player.pos.z)
-  );
+  const footBlock = world.getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z));
+  const liquidHere = world.isLiquid(Math.floor(player.pos.x), Math.floor(player.pos.y + 0.5), Math.floor(player.pos.z));
   const wasInWater = player.inWater;
   player.inWater = liquidHere === 35;
   if (player.inWater && !wasInWater) audio.playSplash();
@@ -619,8 +562,7 @@ function updatePlayer(dt) {
   player.vel.z = THREE.MathUtils.lerp(player.vel.z, wish.z * maxSpeed, Math.min(1, accel * dt));
 
   if (player.inWater) {
-    player.vel.y -= 7.5 * dt;
-    player.vel.y = Math.max(player.vel.y, -3.5);
+    player.vel.y = Math.max(player.vel.y - 7.5 * dt, -3.5);
     if (wantJump) player.vel.y = 4.6;
   } else {
     player.vel.y -= 24 * dt;
@@ -631,7 +573,6 @@ function updatePlayer(dt) {
     }
   }
 
-  // Axis-separated collision
   const limit = world.halfSize - 0.8;
 
   const tryX = player.pos.clone();
@@ -652,12 +593,7 @@ function updatePlayer(dt) {
   } else {
     if (player.vel.y < 0) {
       player.onGround = true;
-      // Slime block super-bounce!
-      const belowId = world.getBlock(
-        Math.floor(player.pos.x),
-        Math.floor(player.pos.y - 0.15),
-        Math.floor(player.pos.z)
-      );
+      const belowId = world.getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.15), Math.floor(player.pos.z));
       if (belowId === 47 && player.vel.y < -2.5) {
         player.vel.y = 14.5;
         player.onGround = false;
@@ -670,13 +606,11 @@ function updatePlayer(dt) {
     }
   }
 
-  // Keep player from falling below world
   if (player.pos.y < 1) {
     player.pos.y = world.getSurfaceHeight(0, 3) + 2;
     player.vel.set(0, 0, 0);
   }
 
-  // Camera sync + Explosion screen shake
   const shake = physics.getCameraShakeOffset();
   camera.position.set(
     player.pos.x + shake.x,
@@ -686,7 +620,6 @@ function updatePlayer(dt) {
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;
 
-  // Dynamic Held Light if holding Torch, Lantern, Glowstone, Sea Lantern, Campfire, Redstone Lamp or Lava
   const activeSlot = hotbarSlots[selectedSlot];
   const heldDef = activeSlot.type === 'block' ? blockSystem.getBlockDef(activeSlot.id) : null;
   if (settings.graphics !== 'performance' && heldDef && (heldDef.lightColor || heldDef.id === 36)) {
@@ -721,8 +654,7 @@ btnModeToggle.addEventListener('click', () => {
 btnSlowMoHud.addEventListener('click', () => {
   slowMo = !slowMo;
   btnSlowMoHud.classList.toggle('active', slowMo);
-  btnSlowMoHud.textContent = slowMo ? '⏱️ 0.3x' : '⏱️ 1x';
-  showToast(slowMo ? 'Cinematic Slow-Motion ON' : 'Normal Speed');
+  showToast(slowMo ? 'Slow-Motion ON (0.3x)' : 'Normal Speed (1x)');
 });
 
 btnInventoryHud.addEventListener('click', openInventory);
@@ -744,28 +676,26 @@ invTabs.addEventListener('click', (e) => {
   renderInventoryGrid();
 });
 
-// Settings Controls Wiring
-document.getElementById('set-graphics').addEventListener('change', (e) => {
+setGraphicsEl.addEventListener('change', (e) => {
   settings.graphics = e.target.value;
   shaderSystem.setGraphicsPreset(settings.graphics);
   world.setGraphicsPreset(settings.graphics);
-  rebuildEnvironmentMap(true);
+  rebuildEnvironmentMap();
   applyGraphicsToAllMobs();
-  showToast(`Graphics: ${settings.graphics.toUpperCase()}`);
 });
 
 document.getElementById('set-control-mode').addEventListener('change', (e) => {
   applyControlMode(e.target.value);
 });
 
-document.getElementById('set-shadows').addEventListener('change', (e) => {
+setShadowsEl.addEventListener('change', (e) => {
   settings.shadows = e.target.value;
   shaderSystem.setShadowQuality(settings.shadows);
   world.setShadowsEnabled(settings.shadows !== 'off' && settings.graphics !== 'performance');
   applyGraphicsToAllMobs();
 });
 
-document.getElementById('set-physics').addEventListener('change', (e) => {
+setPhysicsEl.addEventListener('change', (e) => {
   settings.physics = e.target.value;
   physics.setDetail(settings.physics);
 });
@@ -774,7 +704,7 @@ document.getElementById('set-mobs').addEventListener('change', (e) => {
   settings.mobs = e.target.value;
 });
 
-document.getElementById('set-render-dist').addEventListener('input', (e) => {
+setRenderEl.addEventListener('input', (e) => {
   settings.renderDist = Number(e.target.value);
   document.getElementById('val-render-dist').textContent = e.target.value;
   shaderSystem.setRenderDistance(settings.renderDist);
@@ -791,7 +721,7 @@ document.getElementById('set-time').addEventListener('input', (e) => {
   settings.timeOfDay = Number(e.target.value);
   document.getElementById('val-time').textContent = formatClock(settings.timeOfDay);
   shaderSystem.update(0, settings.timeOfDay, player.pos);
-  rebuildEnvironmentMap(true);
+  rebuildEnvironmentMap();
 });
 
 document.getElementById('set-auto-time').addEventListener('change', (e) => {
@@ -804,7 +734,7 @@ document.getElementById('set-volume').addEventListener('input', (e) => {
   audio.setVolume(settings.volume);
 });
 
-// PC Keyboard & Mouse Controls
+// PC Controls
 document.addEventListener('pointerlockchange', () => {
   pointerLocked = document.pointerLockElement === renderer.domElement;
 });
@@ -830,9 +760,7 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-window.addEventListener('keyup', (e) => {
-  keys[e.code] = false;
-});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
 window.addEventListener('wheel', (e) => {
   if (!gameStarted || modalOpen || settings.controlMode !== 'pc') return;
@@ -858,7 +786,7 @@ renderer.domElement.addEventListener('mousedown', (e) => {
 
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 
-// Mobile Multi-Touch Controls (Joystick + Drag-Look + Action Buttons)
+// Mobile Multi-Touch Controls
 const joyZone = document.getElementById('joystick-zone');
 const joyStick = document.getElementById('joystick-stick');
 let joyTouchId = null;
@@ -877,7 +805,7 @@ joyZone.addEventListener('touchmove', (e) => {
   e.preventDefault();
   for (const t of e.changedTouches) {
     if (t.identifier !== joyTouchId) continue;
-    const maxR = 40;
+    const maxR = 26;
     let dx = t.clientX - joyCenter.x;
     let dy = t.clientY - joyCenter.y;
     const dist = Math.hypot(dx, dy);
@@ -904,7 +832,6 @@ const endJoy = (e) => {
 joyZone.addEventListener('touchend', endJoy);
 joyZone.addEventListener('touchcancel', endJoy);
 
-// Canvas Touch-Drag Camera Look
 let lookTouchId = null;
 let lastLook = { x: 0, y: 0 };
 
@@ -936,7 +863,6 @@ const endLook = (e) => {
 renderer.domElement.addEventListener('touchend', endLook);
 renderer.domElement.addEventListener('touchcancel', endLook);
 
-// Mobile Action Buttons
 let mobileJumpHeld = false;
 const mobBreakBtn = document.getElementById('btn-mob-break');
 const mobPlaceBtn = document.getElementById('btn-mob-place');
@@ -973,17 +899,15 @@ mobSprintBtn.addEventListener('touchstart', (e) => {
   mobSprintBtn.classList.toggle('pressed', mobileMove.sprint);
 });
 
-// Resize
 window.addEventListener('resize', () => {
   shaderSystem.onResize(window.innerWidth, window.innerHeight);
 });
 
-// Main Animation Loop
+// Main Loop with Dynamic 6-Chunk Streaming
 let lastTime = performance.now();
 let elapsed = 0;
-let fpsFrames = 0;
-let fpsAccum = 0;
-let displayFps = 60;
+let raycastAccum = 0;
+let lightAccum = 0;
 let wetCheckAccum = 0;
 
 function animate(now) {
@@ -991,35 +915,29 @@ function animate(now) {
   const rawDt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
   elapsed += rawDt;
-  envUpdateTimer += rawDt;
 
-  fpsFrames++;
-  fpsAccum += rawDt;
-  if (fpsAccum >= 0.5) {
-    displayFps = Math.round(fpsFrames / fpsAccum);
-    fpsFrames = 0;
-    fpsAccum = 0;
-  }
-
-  // Slow-mo + hit-stop time dilation for physics, debris & mobs
   const simScale = (slowMo ? 0.28 : 1.0) * physics.getHitStopScale();
   const simDt = rawDt * simScale;
 
   if (gameStarted && !modalOpen) {
     if (settings.autoTime) {
       settings.timeOfDay = (settings.timeOfDay + simDt * 0.14) % 24;
-      const tInput = document.getElementById('set-time');
-      if (tInput) tInput.value = settings.timeOfDay.toFixed(1);
-      const tVal = document.getElementById('val-time');
-      if (tVal) tVal.textContent = formatClock(settings.timeOfDay);
     }
 
     updatePlayer(rawDt);
-    updateRaycastTarget();
+
+    // Dynamic Minecraft 6-Chunk streaming as player walks!
+    world.updateActiveChunks(player.pos);
+
+    raycastAccum += rawDt;
+    if (raycastAccum >= 0.08) {
+      raycastAccum = 0;
+      updateRaycastTarget();
+    }
+
     physics.update(simDt, world);
     mobSystem.update(simDt, player.pos, settings.timeOfDay, settings.mobs);
   } else if (!gameStarted) {
-    // Live scenic rotating hero camera behind Start Screen!
     const angle = elapsed * 0.18;
     const focus = new THREE.Vector3(1.5, 9.5, -2.0);
     camera.position.set(
@@ -1028,32 +946,26 @@ function animate(now) {
       focus.z + Math.sin(angle) * 20
     );
     camera.lookAt(focus);
-    mobSystem.update(rawDt * 0.6, focus, settings.timeOfDay, 'peaceful');
   }
 
-  // Update Shaders, Sky Reflections & Dynamic Point Lights (affects BOTH world & mobs!)
   shaderSystem.update(rawDt, settings.timeOfDay, camera.position);
-  world.updateLights(elapsed, camera.position, shaderSystem.uniforms.uNightFactor.value);
-  if (settings.autoTime) rebuildEnvironmentMap(false);
 
-  // Wet-mob sheen & shader sync check ~4 times/sec
+  lightAccum += rawDt;
+  if (lightAccum >= 0.25) {
+    lightAccum = 0;
+    world.updateLights(elapsed, camera.position, shaderSystem.uniforms.uNightFactor.value);
+  }
+
   wetCheckAccum += rawDt;
-  if (wetCheckAccum >= 0.25) {
+  if (wetCheckAccum >= 0.5) {
     wetCheckAccum = 0;
     for (const mob of mobSystem.mobs) {
       const isWet = mob.pos.y < world.waterLevel + 0.35;
-      syncMobGraphics(mob, isWet);
+      if (mob._wasWet !== isWet) {
+        mob._wasWet = isWet;
+        syncMobGraphics(mob, isWet);
+      }
     }
-  }
-
-  // Telemetry HUD
-  if (gameStarted) {
-    const presetLabel =
-      settings.graphics === 'ultra' ? 'Ultra Shader' :
-      settings.graphics === 'balanced' ? 'Balanced' : 'Performance';
-    const skyEmoji = shaderSystem.uniforms.uNightFactor.value > 0.55 ? '🌙' : '☀️';
-    hudStats.textContent = `FPS: ${displayFps} | Blocks: ${world.getBlockCount()} | Debris: ${physics.getActiveDebrisCount()} | Mobs: ${mobSystem.mobs.length}`;
-    hudTime.textContent = `${skyEmoji} ${formatClock(settings.timeOfDay)} • ${presetLabel}`;
   }
 
   shaderSystem.render();
