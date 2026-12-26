@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { ShaderSystem } from './shaders.js';
 import { createBlockSystem, BLOCKS } from './blocks.js';
-import { MobSystem, MOB_DEFS, MOB_BY_KEY } from './mobs.js';
+import { MobSystem, MOB_DEFS } from './mobs.js?v=3';
+const MOB_BY_KEY = Object.fromEntries(MOB_DEFS.map((m) => [m.key, m]));
 import { PhysicsSystem } from './physics.js';
 import { AudioSystem } from './audio.js';
 import { WorldSystem } from './world.js';
