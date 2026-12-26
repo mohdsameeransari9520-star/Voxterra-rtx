@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>VoxTerra RTX — Ultra Shader & Deep Physics Voxel Sandbox</title>
+  <title>VOXTERRA RTX</title>
   <link rel="stylesheet" href="./styles.css" />
   <script type="importmap">
     {
@@ -16,47 +16,57 @@
   </script>
 </head>
 <body>
+  <!-- Error Banner (अगर कोई भी फाइल/CDN फेल हो तो तुरंत दिखेगा) -->
+  <div id="debug-error" class="hidden"></div>
+
+  <!-- Landscape Mode Prompt (मोबाइल अगर सीधा/Portrait हो तो) -->
+  <div id="rotate-overlay" class="rotate-overlay">
+    <div class="rotate-box">
+      <div class="rotate-icon">📱↻</div>
+      <h2>PLEASE ROTATE YOUR PHONE</h2>
+      <p>Yeh game Landscape mode mein khelne ke liye bana hai.</p>
+      <button id="btn-force-landscape" class="mc-btn mc-btn-green" type="button">PLAY FULLSCREEN</button>
+    </div>
+  </div>
+
   <!-- 3D WebGL Viewport -->
   <div id="game-container"></div>
 
-  <!-- Start / Title Screen -->
-  <div id="start-screen" class="overlay-screen">
-    <div class="start-card">
-      <div class="badge-rtx">WEBGL SHADERS + DEEP RIGID-BODY PHYSICS</div>
-      <h1>VOXTERRA <span class="accent">RTX</span></h1>
-      <p class="subtitle">50 Procedural Blocks • 20 Living Mobs • Destructible Structural Physics</p>
+  <!-- Authentic Minecraft-Style Start Screen -->
+  <div id="start-screen" class="mc-overlay">
+    <div class="mc-logo-box">
+      <div class="mc-logo">VOXTERRA</div>
+      <div class="mc-splash">RTX SHADERS + PHYSICS!</div>
+    </div>
 
-      <div class="start-mode-picker">
-        <button id="start-pc-btn" class="mode-choice active" type="button">💻 PC Mode (Keyboard + Mouse)</button>
-        <button id="start-mobile-btn" class="mode-choice" type="button">📱 Mobile Mode (Touch Controls)</button>
+    <div class="mc-menu-panel">
+      <button id="btn-play" class="mc-btn mc-btn-green" type="button">PLAY</button>
+
+      <div class="mc-row-2">
+        <button id="start-pc-btn" class="mc-btn mc-mode-btn" type="button">PC MODE</button>
+        <button id="start-mobile-btn" class="mc-btn mc-mode-btn mc-active" type="button">MOBILE MODE</button>
       </div>
 
-      <button id="btn-play" class="btn-primary" type="button">ENTER WORLD</button>
-
-      <div class="controls-hint">
-        <span><b>PC:</b> WASD Move • Space Jump • L-Click Break/Hit • R-Click Place • E Inventory • 1-9 Hotbar • T Slow-Mo</span>
-        <span><b>Mobile:</b> Left Joystick Move • Drag Screen Look • On-Screen Jump / Break / Place</span>
+      <div class="mc-footer-note">
+        50 Blocks • 20 Mobs • Realistic Water &amp; Destruction
       </div>
     </div>
   </div>
 
   <!-- Active Gameplay HUD -->
   <div id="hud" class="hidden">
-    <!-- Top Left: Telemetry -->
     <div id="hud-top-left">
       <div id="hud-stats">FPS: 60 | Blocks: 0 | Debris: 0</div>
       <div id="hud-time">☀️ 10:30 • Ultra Shader</div>
     </div>
 
-    <!-- Top Right: Persistent Controls & Mode Switch -->
     <div id="hud-top-right">
-      <button id="btn-mode-toggle" class="hud-btn mode-pill" type="button" title="Switch PC / Mobile Controls">💻 PC Mode</button>
-      <button id="btn-slowmo-hud" class="hud-btn" type="button" title="Toggle Cinematic Slow-Motion (T)">⏱️ 1x</button>
-      <button id="btn-inventory-hud" class="hud-btn" type="button" title="Open Inventory (E)">🎒</button>
-      <button id="btn-settings-hud" class="hud-btn" type="button" title="Settings (ESC)">⚙️</button>
+      <button id="btn-mode-toggle" class="mc-hud-btn" type="button">📱 Mobile</button>
+      <button id="btn-slowmo-hud" class="mc-hud-btn" type="button">⏱️ 1x</button>
+      <button id="btn-inventory-hud" class="mc-hud-btn" type="button">🎒</button>
+      <button id="btn-settings-hud" class="mc-hud-btn" type="button">⚙️</button>
     </div>
 
-    <!-- Center Crosshair & Aimed Target Info -->
     <div id="crosshair"></div>
     <div id="target-info"></div>
     <div id="toast-message"></div>
@@ -71,17 +81,17 @@
 
       <div id="mobile-action-cluster">
         <div class="mobile-action-row">
-          <button id="btn-mob-break" class="mob-btn mob-break" type="button">⛏️ BREAK</button>
-          <button id="btn-mob-place" class="mob-btn mob-place" type="button">🧱 PLACE</button>
+          <button id="btn-mob-break" class="mc-touch-btn mc-break" type="button">BREAK</button>
+          <button id="btn-mob-place" class="mc-touch-btn mc-place" type="button">PLACE</button>
         </div>
         <div class="mobile-action-row">
-          <button id="btn-mob-sprint" class="mob-btn mob-small" type="button">⚡ RUN</button>
-          <button id="btn-mob-jump" class="mob-btn mob-jump" type="button">⬆️ JUMP</button>
+          <button id="btn-mob-sprint" class="mc-touch-btn" type="button">RUN</button>
+          <button id="btn-mob-jump" class="mc-touch-btn mc-jump" type="button">JUMP</button>
         </div>
       </div>
     </div>
 
-    <!-- Bottom 9-Slot Hotbar -->
+    <!-- Bottom 9-Slot Minecraft Hotbar -->
     <div id="hotbar-wrapper">
       <div id="hotbar-label">Grass Block</div>
       <div id="hotbar"></div>
@@ -90,114 +100,156 @@
 
   <!-- Minecraft-Style Creative Inventory Modal -->
   <div id="inventory-modal" class="modal hidden">
-    <div class="modal-card inventory-card">
+    <div class="mc-modal-card">
       <div class="modal-header">
-        <h2>Creative Inventory <span class="sub-count">(50 Blocks + 20 Mobs)</span></h2>
-        <button id="btn-close-inventory" class="icon-close" type="button">✕</button>
+        <h2>CREATIVE INVENTORY</h2>
+        <button id="btn-close-inventory" class="mc-hud-btn" type="button">✕</button>
       </div>
 
       <div class="inv-tabs" id="inventory-tabs">
         <button class="inv-tab active" data-cat="all" type="button">All</button>
-        <button class="inv-tab" data-cat="terrain" type="button">Terrain &amp; Stone</button>
-        <button class="inv-tab" data-cat="wood" type="button">Wood &amp; Build</button>
-        <button class="inv-tab" data-cat="nature" type="button">Nature &amp; Liquid</button>
-        <button class="inv-tab" data-cat="lighting" type="button">Lighting</button>
-        <button class="inv-tab" data-cat="special" type="button">Special &amp; Physics</button>
-        <button class="inv-tab" data-cat="mobs" type="button">Mob Eggs (20)</button>
+        <button class="inv-tab" data-cat="terrain" type="button">Terrain</button>
+        <button class="inv-tab" data-cat="wood" type="button">Building</button>
+        <button class="inv-tab" data-cat="nature" type="button">Nature</button>
+        <button class="inv-tab" data-cat="lighting" type="button">Lights</button>
+        <button class="inv-tab" data-cat="special" type="button">Physics</button>
+        <button class="inv-tab" data-cat="mobs" type="button">Mobs (20)</button>
       </div>
 
       <div id="inventory-grid" class="inv-grid"></div>
 
       <div class="inv-footer">
-        <span class="inv-tip">Click any item to assign it to your currently selected Hotbar slot:</span>
         <div id="inventory-hotbar-preview" class="inv-hotbar-preview"></div>
       </div>
     </div>
   </div>
 
-  <!-- Settings & Pause Modal -->
+  <!-- Settings Modal -->
   <div id="settings-modal" class="modal hidden">
-    <div class="modal-card settings-card">
+    <div class="mc-modal-card settings-card">
       <div class="modal-header">
-        <h2>Settings &amp; Shaders</h2>
-        <button id="btn-close-settings" class="icon-close" type="button">✕</button>
+        <h2>OPTIONS</h2>
+        <button id="btn-close-settings" class="mc-hud-btn" type="button">✕</button>
       </div>
 
       <div class="settings-grid">
         <label class="setting-row">
-          <span>Graphics Preset</span>
+          <span>Graphics</span>
           <select id="set-graphics">
-            <option value="ultra" selected>Ultra Shader (RTX + Bloom)</option>
-            <option value="balanced">Balanced Shader</option>
-            <option value="performance">Performance (Mobile Fast)</option>
+            <option value="ultra" selected>Ultra Shader</option>
+            <option value="balanced">Balanced</option>
+            <option value="performance">Performance</option>
           </select>
         </label>
 
         <label class="setting-row">
-          <span>Control Mode</span>
+          <span>Controls</span>
           <select id="set-control-mode">
-            <option value="pc">PC Mode (Keyboard + Mouse)</option>
-            <option value="mobile">Mobile Mode (On-Screen Touch)</option>
+            <option value="pc">PC Mode</option>
+            <option value="mobile" selected>Mobile Mode</option>
           </select>
         </label>
 
         <label class="setting-row">
-          <span>Shadows Quality</span>
+          <span>Shadows</span>
           <select id="set-shadows">
-            <option value="high" selected>High Soft (2048px)</option>
-            <option value="soft">Medium Soft (1024px)</option>
+            <option value="high" selected>High</option>
+            <option value="soft">Soft</option>
             <option value="off">Off</option>
           </select>
         </label>
 
         <label class="setting-row">
-          <span>Physics Detail</span>
+          <span>Physics</span>
           <select id="set-physics">
-            <option value="deep" selected>Deep Rigid-Body + Collapse</option>
-            <option value="light">Light Physics</option>
+            <option value="deep" selected>Deep</option>
+            <option value="light">Light</option>
           </select>
         </label>
 
         <label class="setting-row">
-          <span>Mob Spawning</span>
+          <span>Mobs</span>
           <select id="set-mobs">
-            <option value="on" selected>On (Passive + Night Hostile)</option>
-            <option value="peaceful">Peaceful (Passive Only)</option>
+            <option value="on" selected>Normal</option>
+            <option value="peaceful">Peaceful</option>
           </select>
         </label>
 
         <label class="setting-row">
-          <span>Render Distance: <b id="val-render-dist">36</b></span>
+          <span>Render Dist: <b id="val-render-dist">36</b></span>
           <input id="set-render-dist" type="range" min="18" max="60" value="36" />
         </label>
 
         <label class="setting-row">
-          <span>Field of View (FOV): <b id="val-fov">75</b>°</span>
+          <span>FOV: <b id="val-fov">75</b>°</span>
           <input id="set-fov" type="range" min="60" max="105" value="75" />
         </label>
 
         <label class="setting-row">
-          <span>Time of Day: <b id="val-time">10:30</b></span>
+          <span>Time: <b id="val-time">10:30</b></span>
           <input id="set-time" type="range" min="0" max="24" step="0.1" value="10.5" />
         </label>
 
         <label class="setting-row checkbox-row">
-          <span>Auto Day/Night Cycle</span>
+          <span>Auto Day/Night</span>
           <input id="set-auto-time" type="checkbox" checked />
         </label>
 
         <label class="setting-row">
-          <span>Audio Volume: <b id="val-volume">75</b>%</span>
+          <span>Volume: <b id="val-volume">75</b>%</span>
           <input id="set-volume" type="range" min="0" max="100" value="75" />
         </label>
       </div>
 
       <div class="settings-actions">
-        <button id="btn-reset-world" class="btn-danger" type="button">Reset World</button>
-        <button id="btn-resume" class="btn-primary" type="button">Resume Game</button>
+        <button id="btn-reset-world" class="mc-btn mc-btn-red" type="button">RESET</button>
+        <button id="btn-resume" class="mc-btn mc-btn-green" type="button">BACK TO GAME</button>
       </div>
     </div>
   </div>
+
+  <!-- Live Error Catcher + Landscape Lock Helper -->
+  <script>
+    window.__showErr = function (msg) {
+      var box = document.getElementById('debug-error');
+      if (!box) return;
+      box.classList.remove('hidden');
+      box.textContent = 'Error: ' + msg;
+    };
+    window.addEventListener('error', function (e) {
+      window.__showErr(e.message || 'Script load failed');
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      window.__showErr((e.reason && e.reason.message) || String(e.reason));
+    });
+
+    // Try locking screen to landscape when user taps Play / Fullscreen
+    function tryLandscapeLock() {
+      var el = document.documentElement;
+      if (el.requestFullscreen) {
+        el.requestFullscreen().catch(function () {});
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+      }
+      if (screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock('landscape').catch(function () {});
+      }
+    }
+
+    var rotBtn = document.getElementById('btn-force-landscape');
+    if (rotBtn) rotBtn.onclick = tryLandscapeLock;
+    var playBtn = document.getElementById('btn-play');
+    if (playBtn) playBtn.addEventListener('click', tryLandscapeLock);
+
+    document.getElementById('start-pc-btn').onclick = function () {
+      this.classList.add('mc-active');
+      document.getElementById('start-mobile-btn').classList.remove('mc-active');
+    };
+    document.getElementById('start-mobile-btn').onclick = function () {
+      this.classList.add('mc-active');
+      document.getElementById('start-pc-btn').classList.remove('mc-active');
+    };
+  </script>
 
   <script type="module" src="./main.js"></script>
 </body>
