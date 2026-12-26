@@ -9,7 +9,6 @@ import { WorldSystem } from './world.js';
 const isTouchDevice =
   'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth < 820;
 
-// 3D SVG Icons for PC / Mobile Mode Toggle
 const SVG_MOBILE = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="6" y="2" width="12" height="20" rx="2" fill="#8ad8ff" stroke="#18222c" stroke-width="2"/><rect x="8" y="5" width="8" height="12" fill="#2b5a84"/><circle cx="12" cy="19.5" r="1" fill="#18222c"/></svg>`;
 const SVG_PC = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="2" y="3" width="20" height="14" rx="2" fill="#8ad8ff" stroke="#18222c" stroke-width="2"/><rect x="4" y="5" width="16" height="10" fill="#2b5a84"/><path d="M8 21h8M12 17v4" stroke="#d8e2ec" stroke-width="2.2" stroke-linecap="round"/></svg>`;
 
@@ -17,18 +16,10 @@ const SVG_PC = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rec
 const container = document.getElementById('game-container');
 const scene = new THREE.Scene();
 
-const camera = new THREE.PerspectiveCamera(
-  75,
-  window.innerWidth / window.innerHeight,
-  0.1,
-  240
-);
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 240);
 camera.rotation.order = 'YXZ';
 
-const renderer = new THREE.WebGLRenderer({
-  antialias: true,
-  powerPreference: 'high-performance',
-});
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
 container.appendChild(renderer.domElement);
@@ -41,12 +32,11 @@ const physics = new PhysicsSystem(scene, blockSystem, audio);
 const world = new WorldSystem(scene, blockSystem, shaderSystem);
 const mobSystem = new MobSystem(scene, world, physics, audio);
 
-// Dynamic Held Light
 const heldLight = new THREE.PointLight(0xffbb55, 0, 12, 1.4);
 heldLight.visible = false;
 scene.add(heldLight);
 
-// Procedural Sky PMREM Environment Map (Built on start & time/graphics change—zero frame-freeze!)
+// Procedural Sky PMREM Environment Map
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
 const envScene = new THREE.Scene();
 const envSkyMat = new THREE.ShaderMaterial({
@@ -116,15 +106,15 @@ function applyGraphicsToAllMobs() {
   }
 }
 
-// Target Block Wireframe Highlight
 const highlightGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02, 1.02, 1.02));
 const highlightMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.88 });
 const highlightBox = new THREE.LineSegments(highlightGeo, highlightMat);
 highlightBox.visible = false;
 scene.add(highlightBox);
 
-// Full Ultra Default Settings (Powered smoothly by 6-Chunk Streaming!)
+// Settings
 const settings = {
+  gameMode: 'creative', // 'creative' | 'survival'
   graphics: 'ultra',
   controlMode: isTouchDevice ? 'mobile' : 'pc',
   shadows: 'high',
@@ -165,6 +155,11 @@ const player = {
   radius: 0.32,
   onGround: false,
   inWater: false,
+  inLava: false,
+  hp: 20,      // 10 hearts (2 hp each)
+  hunger: 20,  // 10 drumsticks
+  damageCooldown: 0,
+  hungerTimer: 0,
 };
 
 const keys = {};
@@ -191,11 +186,39 @@ const invGrid = document.getElementById('inventory-grid');
 const invTabs = document.getElementById('inventory-tabs');
 const invPreview = document.getElementById('inventory-hotbar-preview');
 const settingsModal = document.getElementById('settings-modal');
+const survivalBars = document.getElementById('survival-bars');
+const heartsBar = document.getElementById('hearts-bar');
+const hungerBar = document.getElementById('hunger-bar');
 
+const setGameModeEl = document.getElementById('set-gamemode');
 const setGraphicsEl = document.getElementById('set-graphics');
 const setShadowsEl = document.getElementById('set-shadows');
 const setPhysicsEl = document.getElementById('set-physics');
 const setRenderEl = document.getElementById('set-render-dist');
+
+function renderSurvivalBars() {
+  if (!survivalBars || !heartsBar || !hungerBar) return;
+  const isSurvival = settings.gameMode === 'survival';
+  survivalBars.classList.toggle('hidden', !isSurvival);
+  if (!isSurvival) return;
+
+  let heartsHtml = '';
+  for (let i = 0; i < 10; i++) {
+    const full = player.hp >= (i + 1) * 2;
+    const half = !full && player.hp >= i * 2 + 1;
+    const fill = full ? '#e62424' : half ? '#ff7070' : '#2a2a2a';
+    heartsHtml += `<svg width="11" height="11" viewBox="0 0 12 12"><path d="M6 10.5L1.2 5.7C.2 4.7.2 3 1.2 2s2.6-1 3.6 0L6 3.2 7.2 2c1-1 2.6-1 3.6 0s1 2.7 0 3.7L6 10.5z" fill="${fill}" stroke="#111" stroke-width="1"/></svg>`;
+  }
+  heartsBar.innerHTML = heartsHtml;
+
+  let hungerHtml = '';
+  for (let i = 0; i < 10; i++) {
+    const full = player.hunger >= (i + 1) * 2;
+    const fill = full ? '#d98a36' : '#2a2a2a';
+    hungerHtml += `<svg width="11" height="11" viewBox="0 0 12 12"><circle cx="5" cy="5" r="3.8" fill="${fill}" stroke="#111" stroke-width="1"/><rect x="7.5" y="7.5" width="3" height="1.8" transform="rotate(45 7.5 7.5)" fill="#e8e2d5"/></svg>`;
+  }
+  hungerBar.innerHTML = hungerHtml;
+}
 
 let toastTimer = null;
 function showToast(msg) {
@@ -212,9 +235,7 @@ function formatClock(t) {
 }
 
 function getSlotIcon(slot) {
-  return slot.type === 'block'
-    ? blockSystem.getIcon(slot.id)
-    : mobSystem.getSpawnEggIcon(slot.key);
+  return slot.type === 'block' ? blockSystem.getIcon(slot.id) : mobSystem.getSpawnEggIcon(slot.key);
 }
 
 function getSlotName(slot) {
@@ -250,13 +271,8 @@ function renderHotbar() {
 
 function renderInventoryGrid() {
   invGrid.innerHTML = '';
-
   if (activeInvCategory !== 'mobs') {
-    const filtered =
-      activeInvCategory === 'all'
-        ? BLOCKS
-        : BLOCKS.filter((b) => b.category === activeInvCategory);
-
+    const filtered = activeInvCategory === 'all' ? BLOCKS : BLOCKS.filter((b) => b.category === activeInvCategory);
     for (const b of filtered) {
       const item = document.createElement('button');
       item.type = 'button';
@@ -270,7 +286,6 @@ function renderInventoryGrid() {
       invGrid.appendChild(item);
     }
   }
-
   if (activeInvCategory === 'all' || activeInvCategory === 'mobs') {
     for (const m of MOB_DEFS) {
       const item = document.createElement('button');
@@ -290,25 +305,15 @@ function renderInventoryGrid() {
 function applyControlMode(mode) {
   settings.controlMode = mode;
   const isMobile = mode === 'mobile';
-
   startPcBtn.classList.toggle('mc-active', !isMobile);
   startMobileBtn.classList.toggle('mc-active', isMobile);
   btnModeToggle.innerHTML = isMobile ? SVG_MOBILE : SVG_PC;
-  btnModeToggle.title = isMobile ? 'Mobile Mode (Click for PC)' : 'PC Mode (Click for Mobile)';
-
   const setModeSelect = document.getElementById('set-control-mode');
   if (setModeSelect) setModeSelect.value = mode;
 
-  // Hide ALL on-screen touch controls in PC Mode
-  if (gameStarted && !modalOpen && isMobile) {
-    mobileControls.classList.remove('hidden');
-  } else {
-    mobileControls.classList.add('hidden');
-  }
-
-  if (isMobile && document.pointerLockElement) {
-    document.exitPointerLock?.();
-  }
+  if (gameStarted && !modalOpen && isMobile) mobileControls.classList.remove('hidden');
+  else mobileControls.classList.add('hidden');
+  if (isMobile && document.pointerLockElement) document.exitPointerLock?.();
 }
 
 function openInventory() {
@@ -335,9 +340,7 @@ function closeModals() {
   settingsModal.classList.add('hidden');
   if (gameStarted) {
     mobileControls.classList.toggle('hidden', settings.controlMode !== 'mobile');
-    if (settings.controlMode === 'pc') {
-      renderer.domElement.requestPointerLock?.();
-    }
+    if (settings.controlMode === 'pc') renderer.domElement.requestPointerLock?.();
   }
 }
 
@@ -352,13 +355,14 @@ function resetWorld() {
   const spawnY = world.getSurfaceHeight(0, 3);
   player.pos.set(0.5, spawnY + 0.1, 3.5);
   player.vel.set(0, 0, 0);
-  player.yaw = 0;
-  player.pitch = -0.05;
+  player.hp = 20;
+  player.hunger = 20;
+  renderSurvivalBars();
   world.updateActiveChunks(player.pos, true);
   showToast('World Reset!');
 }
 
-// Initial World Boot
+// Initial Boot
 world.generate();
 mobSystem.spawnInitialMobs();
 physics.setDetail(settings.physics);
@@ -372,12 +376,13 @@ applyGraphicsToAllMobs();
 applyControlMode(settings.controlMode);
 renderHotbar();
 renderInventoryGrid();
+renderSurvivalBars();
 
 const initialY = world.getSurfaceHeight(0, 3);
 player.pos.set(0.5, initialY + 0.1, 3.5);
 world.updateActiveChunks(player.pos, true);
 
-// Raycast Targeting (Scans ONLY the 6 active chunks!)
+// Raycast Targeting
 const raycaster = new THREE.Raycaster();
 const centerNDC = new THREE.Vector2(0, 0);
 
@@ -387,7 +392,6 @@ function updateRaycastTarget() {
 
   const mobHits = raycaster.intersectObjects(mobSystem.getRaycastTargets(), true);
   const nearestMob = mobHits.length > 0 ? mobHits[0] : null;
-
   const blockHits = raycaster.intersectObjects(world.getRaycastMeshes(), false);
   const nearestBlock = blockHits.length > 0 ? blockHits[0] : null;
 
@@ -399,23 +403,18 @@ function updateRaycastTarget() {
       return;
     }
   }
-
   if (nearestBlock && nearestBlock.instanceId !== undefined) {
-    const mesh = nearestBlock.object;
-    const coord = mesh.userData.coords?.[nearestBlock.instanceId];
+    const coord = nearestBlock.object.userData.coords?.[nearestBlock.instanceId];
     if (coord) {
       const [bx, by, bz] = coord;
       const blockId = world.getBlock(bx, by, bz);
-      const normal = nearestBlock.face
-        ? nearestBlock.face.normal.clone().round()
-        : new THREE.Vector3(0, 1, 0);
+      const normal = nearestBlock.face ? nearestBlock.face.normal.clone().round() : new THREE.Vector3(0, 1, 0);
       currentTarget = { kind: 'block', x: bx, y: by, z: bz, blockId, normal, dist: nearestBlock.distance };
       highlightBox.visible = true;
       highlightBox.position.set(bx + 0.5, by + 0.5, bz + 0.5);
       return;
     }
   }
-
   currentTarget = null;
   highlightBox.visible = false;
 }
@@ -475,13 +474,11 @@ function performSecondaryAction() {
     let sx = player.pos.x + Math.sin(-player.yaw) * 3;
     let sz = player.pos.z - Math.cos(player.yaw) * 3;
     let sy = world.getSurfaceHeight(Math.floor(sx), Math.floor(sz)) + 0.2;
-
     if (currentTarget && currentTarget.kind === 'block') {
       sx = currentTarget.x + currentTarget.normal.x + 0.5;
       sy = currentTarget.y + currentTarget.normal.y + 0.1;
       sz = currentTarget.z + currentTarget.normal.z + 0.5;
     }
-
     const spawned = mobSystem.spawnMob(slot.key, sx, sy, sz);
     if (spawned) {
       syncMobGraphics(spawned, spawned.pos.y < world.waterLevel + 0.35);
@@ -502,20 +499,13 @@ function performSecondaryAction() {
 
   world.setBlock(px, py, pz, slot.id);
   audio.playPlace(def.sound);
-
-  if (def.granular && !world.isSolid(px, py - 1, pz)) {
-    physics.triggerGranularFall(world, px, py - 1, pz);
-  }
+  if (def.granular && !world.isSolid(px, py - 1, pz)) physics.triggerGranularFall(world, px, py - 1, pz);
 }
 
 function checkPlayerCollision(pos) {
-  const minX = Math.floor(pos.x - player.radius);
-  const maxX = Math.floor(pos.x + player.radius);
-  const minY = Math.floor(pos.y + 0.01);
-  const maxY = Math.floor(pos.y + player.height - 0.05);
-  const minZ = Math.floor(pos.z - player.radius);
-  const maxZ = Math.floor(pos.z + player.radius);
-
+  const minX = Math.floor(pos.x - player.radius), maxX = Math.floor(pos.x + player.radius);
+  const minY = Math.floor(pos.y + 0.01), maxY = Math.floor(pos.y + player.height - 0.05);
+  const minZ = Math.floor(pos.z - player.radius), maxZ = Math.floor(pos.z + player.radius);
   for (let x = minX; x <= maxX; x++) {
     for (let y = minY; y <= maxY; y++) {
       for (let z = minZ; z <= maxZ; z++) {
@@ -526,9 +516,29 @@ function checkPlayerCollision(pos) {
   return false;
 }
 
-function updatePlayer(dt) {
-  let moveF = 0, moveR = 0, wantJump = false, sprinting = false;
+function damagePlayer(amount, reason = '') {
+  if (settings.gameMode !== 'survival' || player.damageCooldown > 0) return;
+  player.hp = Math.max(0, player.hp - amount);
+  player.damageCooldown = 0.7;
+  physics.addShake(0.22);
+  renderSurvivalBars();
+  if (reason) showToast(reason);
 
+  if (player.hp <= 0) {
+    player.hp = 20;
+    player.hunger = 20;
+    const spawnY = world.getSurfaceHeight(0, 3);
+    player.pos.set(0.5, spawnY + 1, 3.5);
+    player.vel.set(0, 0, 0);
+    renderSurvivalBars();
+    showToast('Respawned!');
+  }
+}
+
+function updatePlayer(dt) {
+  if (player.damageCooldown > 0) player.damageCooldown -= dt;
+
+  let moveF = 0, moveR = 0, wantJump = false, sprinting = false;
   if (settings.controlMode === 'pc') {
     if (keys['KeyW'] || keys['ArrowUp']) moveF += 1;
     if (keys['KeyS'] || keys['ArrowDown']) moveF -= 1;
@@ -548,20 +558,36 @@ function updatePlayer(dt) {
   const wish = new THREE.Vector3().addScaledVector(forward, moveF).addScaledVector(right, moveR);
   if (wish.lengthSq() > 1) wish.normalize();
 
+  // Survival hunger drain while moving/sprinting
+  if (settings.gameMode === 'survival' && wish.lengthSq() > 0.1) {
+    player.hungerTimer += dt * (sprinting ? 1.8 : 0.6);
+    if (player.hungerTimer >= 16) {
+      player.hungerTimer = 0;
+      if (player.hunger > 0) {
+        player.hunger -= 1;
+        renderSurvivalBars();
+      } else {
+        damagePlayer(1, 'Starving!');
+      }
+    }
+  }
+
   const footBlock = world.getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z));
   const liquidHere = world.isLiquid(Math.floor(player.pos.x), Math.floor(player.pos.y + 0.5), Math.floor(player.pos.z));
   const wasInWater = player.inWater;
   player.inWater = liquidHere === 35;
+  player.inLava = liquidHere === 36 || footBlock === 36;
   if (player.inWater && !wasInWater) audio.playSplash();
+  if (player.inLava) damagePlayer(3, 'Burning in Lava!');
 
   const onIce = footBlock === 32;
-  const maxSpeed = (sprinting ? 8.8 : 5.6) * (player.inWater ? 0.65 : 1.0);
+  const maxSpeed = (sprinting ? 8.8 : 5.6) * (player.inWater ? 0.65 : player.inLava ? 0.45 : 1.0);
   const accel = onIce ? 2.4 : player.inWater ? 5.5 : 13.0;
 
   player.vel.x = THREE.MathUtils.lerp(player.vel.x, wish.x * maxSpeed, Math.min(1, accel * dt));
   player.vel.z = THREE.MathUtils.lerp(player.vel.z, wish.z * maxSpeed, Math.min(1, accel * dt));
 
-  if (player.inWater) {
+  if (player.inWater || player.inLava) {
     player.vel.y = Math.max(player.vel.y - 7.5 * dt, -3.5);
     if (wantJump) player.vel.y = 4.6;
   } else {
@@ -574,7 +600,6 @@ function updatePlayer(dt) {
   }
 
   const limit = world.halfSize - 0.8;
-
   const tryX = player.pos.clone();
   tryX.x = THREE.MathUtils.clamp(player.pos.x + player.vel.x * dt, -limit, limit);
   if (!checkPlayerCollision(tryX)) player.pos.x = tryX.x;
@@ -601,9 +626,7 @@ function updatePlayer(dt) {
       } else {
         player.vel.y = 0;
       }
-    } else {
-      player.vel.y = 0;
-    }
+    } else player.vel.y = 0;
   }
 
   if (player.pos.y < 1) {
@@ -612,11 +635,7 @@ function updatePlayer(dt) {
   }
 
   const shake = physics.getCameraShakeOffset();
-  camera.position.set(
-    player.pos.x + shake.x,
-    player.pos.y + player.eyeHeight + shake.y,
-    player.pos.z + shake.z
-  );
+  camera.position.set(player.pos.x + shake.x, player.pos.y + player.eyeHeight + shake.y, player.pos.z + shake.z);
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;
 
@@ -627,9 +646,7 @@ function updatePlayer(dt) {
     heldLight.position.copy(camera.position);
     heldLight.color.setHex(heldDef.lightColor || 0xff5511);
     heldLight.intensity = 1.9 + shaderSystem.uniforms.uNightFactor.value * 1.8;
-  } else {
-    heldLight.visible = false;
-  }
+  } else heldLight.visible = false;
 }
 
 // UI Events
@@ -642,30 +659,22 @@ btnPlay.addEventListener('click', () => {
   startScreen.classList.add('hidden');
   hud.classList.remove('hidden');
   applyControlMode(settings.controlMode);
-  if (settings.controlMode === 'pc') {
-    renderer.domElement.requestPointerLock?.();
-  }
+  renderSurvivalBars();
+  if (settings.controlMode === 'pc') renderer.domElement.requestPointerLock?.();
 });
 
-btnModeToggle.addEventListener('click', () => {
-  applyControlMode(settings.controlMode === 'pc' ? 'mobile' : 'pc');
-});
-
+btnModeToggle.addEventListener('click', () => applyControlMode(settings.controlMode === 'pc' ? 'mobile' : 'pc'));
 btnSlowMoHud.addEventListener('click', () => {
   slowMo = !slowMo;
   btnSlowMoHud.classList.toggle('active', slowMo);
   showToast(slowMo ? 'Slow-Motion ON (0.3x)' : 'Normal Speed (1x)');
 });
-
 btnInventoryHud.addEventListener('click', openInventory);
 btnSettingsHud.addEventListener('click', openSettings);
 document.getElementById('btn-close-inventory').addEventListener('click', closeModals);
 document.getElementById('btn-close-settings').addEventListener('click', closeModals);
 document.getElementById('btn-resume').addEventListener('click', closeModals);
-document.getElementById('btn-reset-world').addEventListener('click', () => {
-  resetWorld();
-  closeModals();
-});
+document.getElementById('btn-reset-world').addEventListener('click', () => { resetWorld(); closeModals(); });
 
 invTabs.addEventListener('click', (e) => {
   const btn = e.target.closest('.inv-tab');
@@ -676,6 +685,15 @@ invTabs.addEventListener('click', (e) => {
   renderInventoryGrid();
 });
 
+if (setGameModeEl) {
+  setGameModeEl.addEventListener('change', (e) => {
+    settings.gameMode = e.target.value;
+    if (settings.gameMode === 'survival') { player.hp = 20; player.hunger = 20; }
+    renderSurvivalBars();
+    showToast(settings.gameMode === 'survival' ? 'Survival Mode ON' : 'Creative Mode ON');
+  });
+}
+
 setGraphicsEl.addEventListener('change', (e) => {
   settings.graphics = e.target.value;
   shaderSystem.setGraphicsPreset(settings.graphics);
@@ -683,51 +701,33 @@ setGraphicsEl.addEventListener('change', (e) => {
   rebuildEnvironmentMap();
   applyGraphicsToAllMobs();
 });
-
-document.getElementById('set-control-mode').addEventListener('change', (e) => {
-  applyControlMode(e.target.value);
-});
-
+document.getElementById('set-control-mode').addEventListener('change', (e) => applyControlMode(e.target.value));
 setShadowsEl.addEventListener('change', (e) => {
   settings.shadows = e.target.value;
   shaderSystem.setShadowQuality(settings.shadows);
   world.setShadowsEnabled(settings.shadows !== 'off' && settings.graphics !== 'performance');
   applyGraphicsToAllMobs();
 });
-
-setPhysicsEl.addEventListener('change', (e) => {
-  settings.physics = e.target.value;
-  physics.setDetail(settings.physics);
-});
-
-document.getElementById('set-mobs').addEventListener('change', (e) => {
-  settings.mobs = e.target.value;
-});
-
+setPhysicsEl.addEventListener('change', (e) => { settings.physics = e.target.value; physics.setDetail(settings.physics); });
+document.getElementById('set-mobs').addEventListener('change', (e) => { settings.mobs = e.target.value; });
 setRenderEl.addEventListener('input', (e) => {
   settings.renderDist = Number(e.target.value);
   document.getElementById('val-render-dist').textContent = e.target.value;
   shaderSystem.setRenderDistance(settings.renderDist);
 });
-
 document.getElementById('set-fov').addEventListener('input', (e) => {
   settings.fov = Number(e.target.value);
   document.getElementById('val-fov').textContent = e.target.value;
   camera.fov = settings.fov;
   camera.updateProjectionMatrix();
 });
-
 document.getElementById('set-time').addEventListener('input', (e) => {
   settings.timeOfDay = Number(e.target.value);
   document.getElementById('val-time').textContent = formatClock(settings.timeOfDay);
   shaderSystem.update(0, settings.timeOfDay, player.pos);
   rebuildEnvironmentMap();
 });
-
-document.getElementById('set-auto-time').addEventListener('change', (e) => {
-  settings.autoTime = e.target.checked;
-});
-
+document.getElementById('set-auto-time').addEventListener('change', (e) => { settings.autoTime = e.target.checked; });
 document.getElementById('set-volume').addEventListener('input', (e) => {
   settings.volume = Number(e.target.value) / 100;
   document.getElementById('val-volume').textContent = e.target.value;
@@ -735,62 +735,41 @@ document.getElementById('set-volume').addEventListener('input', (e) => {
 });
 
 // PC Controls
-document.addEventListener('pointerlockchange', () => {
-  pointerLocked = document.pointerLockElement === renderer.domElement;
-});
-
+document.addEventListener('pointerlockchange', () => { pointerLocked = document.pointerLockElement === renderer.domElement; });
 window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (!gameStarted) return;
-
-  if (e.code === 'KeyE') {
-    if (invModal.classList.contains('hidden')) openInventory();
-    else closeModals();
-  } else if (e.code === 'Escape') {
-    if (modalOpen) closeModals();
-    else openSettings();
-  } else if (e.code === 'KeyT' && !modalOpen) {
-    btnSlowMoHud.click();
-  } else if (e.code.startsWith('Digit') && !modalOpen) {
+  if (e.code === 'KeyE') invModal.classList.contains('hidden') ? openInventory() : closeModals();
+  else if (e.code === 'Escape') modalOpen ? closeModals() : openSettings();
+  else if (e.code === 'KeyT' && !modalOpen) btnSlowMoHud.click();
+  else if (e.code.startsWith('Digit') && !modalOpen) {
     const n = Number(e.code.replace('Digit', ''));
-    if (n >= 1 && n <= 9) {
-      selectedSlot = n - 1;
-      renderHotbar();
-    }
+    if (n >= 1 && n <= 9) { selectedSlot = n - 1; renderHotbar(); }
   }
 });
-
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
-
 window.addEventListener('wheel', (e) => {
   if (!gameStarted || modalOpen || settings.controlMode !== 'pc') return;
   selectedSlot = (selectedSlot + (e.deltaY > 0 ? 1 : 8)) % 9;
   renderHotbar();
 });
-
 window.addEventListener('mousemove', (e) => {
   if (!gameStarted || modalOpen || settings.controlMode !== 'pc' || !pointerLocked) return;
   player.yaw -= e.movementX * 0.0022;
   player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * 0.0022, -1.48, 1.48);
 });
-
 renderer.domElement.addEventListener('mousedown', (e) => {
   if (!gameStarted || modalOpen || settings.controlMode !== 'pc') return;
-  if (!pointerLocked) {
-    renderer.domElement.requestPointerLock?.();
-    return;
-  }
+  if (!pointerLocked) { renderer.domElement.requestPointerLock?.(); return; }
   if (e.button === 0) performPrimaryAction();
   else if (e.button === 2) performSecondaryAction();
 });
-
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 
-// Mobile Multi-Touch Controls
+// Mobile Multi-Touch
 const joyZone = document.getElementById('joystick-zone');
 const joyStick = document.getElementById('joystick-stick');
-let joyTouchId = null;
-let joyCenter = { x: 0, y: 0 };
+let joyTouchId = null, joyCenter = { x: 0, y: 0 };
 
 joyZone.addEventListener('touchstart', (e) => {
   e.preventDefault();
@@ -800,66 +779,46 @@ joyZone.addEventListener('touchstart', (e) => {
   const rect = joyZone.getBoundingClientRect();
   joyCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }, { passive: false });
-
 joyZone.addEventListener('touchmove', (e) => {
   e.preventDefault();
   for (const t of e.changedTouches) {
     if (t.identifier !== joyTouchId) continue;
     const maxR = 26;
-    let dx = t.clientX - joyCenter.x;
-    let dy = t.clientY - joyCenter.y;
+    let dx = t.clientX - joyCenter.x, dy = t.clientY - joyCenter.y;
     const dist = Math.hypot(dx, dy);
-    if (dist > maxR) {
-      dx = (dx / dist) * maxR;
-      dy = (dy / dist) * maxR;
-    }
+    if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
     joyStick.style.transform = `translate(${dx}px, ${dy}px)`;
-    mobileMove.x = dx / maxR;
-    mobileMove.y = dy / maxR;
+    mobileMove.x = dx / maxR; mobileMove.y = dy / maxR;
   }
 }, { passive: false });
-
 const endJoy = (e) => {
   for (const t of e.changedTouches) {
     if (t.identifier === joyTouchId) {
-      joyTouchId = null;
-      joyStick.style.transform = 'translate(0px, 0px)';
-      mobileMove.x = 0;
-      mobileMove.y = 0;
+      joyTouchId = null; joyStick.style.transform = 'translate(0px, 0px)';
+      mobileMove.x = 0; mobileMove.y = 0;
     }
   }
 };
 joyZone.addEventListener('touchend', endJoy);
 joyZone.addEventListener('touchcancel', endJoy);
 
-let lookTouchId = null;
-let lastLook = { x: 0, y: 0 };
-
+let lookTouchId = null, lastLook = { x: 0, y: 0 };
 renderer.domElement.addEventListener('touchstart', (e) => {
-  if (!gameStarted || modalOpen || settings.controlMode !== 'mobile') return;
-  if (lookTouchId !== null) return;
+  if (!gameStarted || modalOpen || settings.controlMode !== 'mobile' || lookTouchId !== null) return;
   const t = e.changedTouches[0];
-  lookTouchId = t.identifier;
-  lastLook = { x: t.clientX, y: t.clientY };
+  lookTouchId = t.identifier; lastLook = { x: t.clientX, y: t.clientY };
 }, { passive: true });
-
 renderer.domElement.addEventListener('touchmove', (e) => {
   if (!gameStarted || modalOpen || settings.controlMode !== 'mobile') return;
   for (const t of e.changedTouches) {
     if (t.identifier !== lookTouchId) continue;
-    const dx = t.clientX - lastLook.x;
-    const dy = t.clientY - lastLook.y;
+    const dx = t.clientX - lastLook.x, dy = t.clientY - lastLook.y;
     lastLook = { x: t.clientX, y: t.clientY };
     player.yaw -= dx * 0.0055;
     player.pitch = THREE.MathUtils.clamp(player.pitch - dy * 0.0055, -1.48, 1.48);
   }
 }, { passive: true });
-
-const endLook = (e) => {
-  for (const t of e.changedTouches) {
-    if (t.identifier === lookTouchId) lookTouchId = null;
-  }
-};
+const endLook = (e) => { for (const t of e.changedTouches) if (t.identifier === lookTouchId) lookTouchId = null; };
 renderer.domElement.addEventListener('touchend', endLook);
 renderer.domElement.addEventListener('touchcancel', endLook);
 
@@ -869,82 +828,49 @@ const mobPlaceBtn = document.getElementById('btn-mob-place');
 const mobJumpBtn = document.getElementById('btn-mob-jump');
 const mobSprintBtn = document.getElementById('btn-mob-sprint');
 
-mobBreakBtn.addEventListener('touchstart', (e) => {
-  e.preventDefault();
-  mobBreakBtn.classList.add('pressed');
-  performPrimaryAction();
-});
+mobBreakBtn.addEventListener('touchstart', (e) => { e.preventDefault(); mobBreakBtn.classList.add('pressed'); performPrimaryAction(); });
 mobBreakBtn.addEventListener('touchend', () => mobBreakBtn.classList.remove('pressed'));
-
-mobPlaceBtn.addEventListener('touchstart', (e) => {
-  e.preventDefault();
-  mobPlaceBtn.classList.add('pressed');
-  performSecondaryAction();
-});
+mobPlaceBtn.addEventListener('touchstart', (e) => { e.preventDefault(); mobPlaceBtn.classList.add('pressed'); performSecondaryAction(); });
 mobPlaceBtn.addEventListener('touchend', () => mobPlaceBtn.classList.remove('pressed'));
+mobJumpBtn.addEventListener('touchstart', (e) => { e.preventDefault(); mobileJumpHeld = true; mobJumpBtn.classList.add('pressed'); });
+mobJumpBtn.addEventListener('touchend', () => { mobileJumpHeld = false; mobJumpBtn.classList.remove('pressed'); });
+mobSprintBtn.addEventListener('touchstart', (e) => { e.preventDefault(); mobileMove.sprint = !mobileMove.sprint; mobSprintBtn.classList.toggle('pressed', mobileMove.sprint); });
 
-mobJumpBtn.addEventListener('touchstart', (e) => {
-  e.preventDefault();
-  mobileJumpHeld = true;
-  mobJumpBtn.classList.add('pressed');
-});
-mobJumpBtn.addEventListener('touchend', () => {
-  mobileJumpHeld = false;
-  mobJumpBtn.classList.remove('pressed');
-});
+window.addEventListener('resize', () => shaderSystem.onResize(window.innerWidth, window.innerHeight));
 
-mobSprintBtn.addEventListener('touchstart', (e) => {
-  e.preventDefault();
-  mobileMove.sprint = !mobileMove.sprint;
-  mobSprintBtn.classList.toggle('pressed', mobileMove.sprint);
-});
-
-window.addEventListener('resize', () => {
-  shaderSystem.onResize(window.innerWidth, window.innerHeight);
-});
-
-// Main Loop with Dynamic 6-Chunk Streaming
-let lastTime = performance.now();
-let elapsed = 0;
-let raycastAccum = 0;
-let lightAccum = 0;
-let wetCheckAccum = 0;
+// 30 FPS LOCKED Main Loop (Smooth, Cool & Battery-Friendly!)
+const TARGET_FRAME_MS = 1000 / 30;
+let lastFrameTime = performance.now();
+let elapsed = 0, raycastAccum = 0, lightAccum = 0, wetCheckAccum = 0;
 
 function animate(now) {
   requestAnimationFrame(animate);
-  const rawDt = Math.min((now - lastTime) / 1000, 0.05);
-  lastTime = now;
+  const deltaMs = now - lastFrameTime;
+  if (deltaMs < TARGET_FRAME_MS) return; // Lock at 30 FPS
+  lastFrameTime = now - (deltaMs % TARGET_FRAME_MS);
+
+  const rawDt = Math.min(deltaMs / 1000, 0.06);
   elapsed += rawDt;
 
   const simScale = (slowMo ? 0.28 : 1.0) * physics.getHitStopScale();
   const simDt = rawDt * simScale;
 
   if (gameStarted && !modalOpen) {
-    if (settings.autoTime) {
-      settings.timeOfDay = (settings.timeOfDay + simDt * 0.14) % 24;
-    }
+    if (settings.autoTime) settings.timeOfDay = (settings.timeOfDay + simDt * 0.14) % 24;
 
     updatePlayer(rawDt);
-
-    // Dynamic Minecraft 6-Chunk streaming as player walks!
     world.updateActiveChunks(player.pos);
+    world.updateFluids(simDt); // Real Water & Lava Flow!
 
     raycastAccum += rawDt;
-    if (raycastAccum >= 0.08) {
-      raycastAccum = 0;
-      updateRaycastTarget();
-    }
+    if (raycastAccum >= 0.1) { raycastAccum = 0; updateRaycastTarget(); }
 
     physics.update(simDt, world);
     mobSystem.update(simDt, player.pos, settings.timeOfDay, settings.mobs);
   } else if (!gameStarted) {
     const angle = elapsed * 0.18;
     const focus = new THREE.Vector3(1.5, 9.5, -2.0);
-    camera.position.set(
-      focus.x + Math.cos(angle) * 20,
-      16 + Math.sin(angle * 0.7) * 1.6,
-      focus.z + Math.sin(angle) * 20
-    );
+    camera.position.set(focus.x + Math.cos(angle) * 20, 16 + Math.sin(angle * 0.7) * 1.6, focus.z + Math.sin(angle) * 20);
     camera.lookAt(focus);
   }
 
@@ -961,10 +887,7 @@ function animate(now) {
     wetCheckAccum = 0;
     for (const mob of mobSystem.mobs) {
       const isWet = mob.pos.y < world.waterLevel + 0.35;
-      if (mob._wasWet !== isWet) {
-        mob._wasWet = isWet;
-        syncMobGraphics(mob, isWet);
-      }
+      if (mob._wasWet !== isWet) { mob._wasWet = isWet; syncMobGraphics(mob, isWet); }
     }
   }
 

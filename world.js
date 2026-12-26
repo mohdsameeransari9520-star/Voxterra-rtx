@@ -8,16 +8,20 @@ export class WorldSystem {
 
     this.halfSize = 24;        // 48x48 world (6x6 grid of 8x8 chunks)
     this.chunkSize = 8;
-    this.maxActiveChunks = 6;  // Only scan & render the 6 closest chunks around player!
+    this.maxActiveChunks = 10; // 10 closest chunks around player
     this.maxHeight = 32;
     this.waterLevel = 6;
 
-    this.blocks = new Map();         // "x,y,z" -> blockId
-    this.chunkData = new Map();      // "cx,cz" -> Set<"x,y,z">
-    this.activeChunks = new Map();   // "cx,cz" -> { group, meshes, waterMesh }
-    this.dirtyChunks = new Set();    // "cx,cz" needing mesh rebuild
+    this.blocks = new Map();
+    this.chunkData = new Map();
+    this.activeChunks = new Map();
+    this.dirtyChunks = new Set();
     this.baseTerrainMap = new Map();
-    this.lightBlocks = new Map();    // "x,y,z" -> { x, y, z, id, color }
+    this.lightBlocks = new Map();
+
+    // Real Fluid Simulation Queues (Water = 35, Lava = 36)
+    this.fluidQueue = new Map(); // "x,y,z" -> { x, y, z, id, timer }
+    this.fluidTickAccum = 0;
 
     this.lastPlayerChunkKey = '';
     this.pointLightPool = [];
@@ -47,6 +51,10 @@ export class WorldSystem {
     const cx = Math.floor(x / this.chunkSize);
     const cz = Math.floor(z / this.chunkSize);
     return `${cx},${cz}`;
+  }
+
+  isInActiveChunk(x, z) {
+    return this.activeChunks.has(this.chunkKeyFromCoords(x, z));
   }
 
   inBounds(x, y, z) {
@@ -121,13 +129,119 @@ export class WorldSystem {
   markChunkAndNeighborsDirty(x, z) {
     const ck = this.chunkKeyFromCoords(x, z);
     this.dirtyChunks.add(ck);
-    // If block sits on a chunk border, also refresh adjacent chunk occlusion
     const lx = ((x % this.chunkSize) + this.chunkSize) % this.chunkSize;
     const lz = ((z % this.chunkSize) + this.chunkSize) % this.chunkSize;
     if (lx === 0) this.dirtyChunks.add(this.chunkKeyFromCoords(x - 1, z));
     if (lx === this.chunkSize - 1) this.dirtyChunks.add(this.chunkKeyFromCoords(x + 1, z));
     if (lz === 0) this.dirtyChunks.add(this.chunkKeyFromCoords(x, z - 1));
     if (lz === this.chunkSize - 1) this.dirtyChunks.add(this.chunkKeyFromCoords(x, z + 1));
+  }
+
+  /**
+   * Queues a water or lava block to flow into empty neighbor spaces
+   */
+  scheduleFluidAt(x, y, z, id) {
+    if (!this.inBounds(x, y, z)) return;
+    if (id !== 35 && id !== 36) return;
+    const k = this.key(x, y, z);
+    if (this.fluidQueue.has(k)) return;
+    // Water flows fast (0.22s), Lava flows thick & slow (0.65s)
+    this.fluidQueue.set(k, { x, y, z, id, timer: id === 35 ? 0.22 : 0.65 });
+  }
+
+  /**
+   * Wakes up any water/lava sitting next to a freshly broken block
+   */
+  wakeNearbyFluids(x, y, z) {
+    const dirs = [
+      [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1],
+    ];
+    for (const [dx, dy, dz] of dirs) {
+      const nx = x + dx, ny = y + dy, nz = z + dz;
+      const nid = this.getBlock(nx, ny, nz);
+      if (nid === 35 || nid === 36) {
+        this.scheduleFluidAt(nx, ny, nz, nid);
+      }
+    }
+  }
+
+  /**
+   * Steps realistic water & lava flow (downward priority, then outward spread,
+   * plus Lava + Water -> Cobblestone reaction!)
+   */
+  updateFluids(dt) {
+    if (this.fluidQueue.size === 0) return;
+
+    const toProcess = [];
+    for (const [k, item] of this.fluidQueue.entries()) {
+      item.timer -= dt;
+      if (item.timer <= 0) {
+        toProcess.push({ k, ...item });
+      }
+    }
+    if (toProcess.length === 0) return;
+
+    let changed = false;
+    let processed = 0;
+    const MAX_PER_FRAME = 14;
+
+    for (const item of toProcess) {
+      this.fluidQueue.delete(item.k);
+      if (processed >= MAX_PER_FRAME) {
+        this.fluidQueue.set(item.k, { x: item.x, y: item.y, z: item.z, id: item.id, timer: 0.08 });
+        continue;
+      }
+
+      const currentId = this.getBlock(item.x, item.y, item.z);
+      if (currentId !== item.id) continue;
+      if (!this.isInActiveChunk(item.x, item.z)) continue;
+
+      processed++;
+      const otherLiquid = item.id === 35 ? 36 : 35;
+
+      // 1. Flow DOWN first (gravity)
+      const by = item.y - 1;
+      if (this.inBounds(item.x, by, item.z)) {
+        const below = this.getBlock(item.x, by, item.z);
+        if (below === 0) {
+          this.setBlockInternal(item.x, by, item.z, item.id);
+          this.markChunkAndNeighborsDirty(item.x, by, item.z);
+          this.scheduleFluidAt(item.x, by, item.z, item.id);
+          changed = true;
+          continue;
+        } else if (below === otherLiquid) {
+          // Lava meets Water -> Cobblestone!
+          this.setBlockInternal(item.x, by, item.z, 5);
+          this.markChunkAndNeighborsDirty(item.x, by, item.z);
+          changed = true;
+          continue;
+        }
+      }
+
+      // 2. Otherwise spread horizontally
+      const sides = [
+        [1, 0], [-1, 0], [0, 1], [0, -1],
+      ];
+      for (const [dx, dz] of sides) {
+        const nx = item.x + dx, nz = item.z + dz;
+        if (!this.inBounds(nx, item.y, nz)) continue;
+        const sideId = this.getBlock(nx, item.y, nz);
+        if (sideId === 0) {
+          this.setBlockInternal(nx, item.y, nz, item.id);
+          this.markChunkAndNeighborsDirty(nx, item.y, nz);
+          this.scheduleFluidAt(nx, item.y, nz, item.id);
+          changed = true;
+        } else if (sideId === otherLiquid) {
+          this.setBlockInternal(nx, item.y, nz, 5); // Cobblestone!
+          this.markChunkAndNeighborsDirty(nx, item.y, nz);
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      this.rebuildDirtyMeshes();
+    }
   }
 
   setBlockInternal(x, y, z, id) {
@@ -165,6 +279,11 @@ export class WorldSystem {
     if (!this.inBounds(x, y, z)) return false;
     this.setBlockInternal(x, y, z, id);
     this.markChunkAndNeighborsDirty(x, z);
+    if (id === 35 || id === 36) {
+      this.scheduleFluidAt(x, y, z, id);
+    } else if (id === 0) {
+      this.wakeNearbyFluids(x, y, z);
+    }
     this.rebuildDirtyMeshes();
     return true;
   }
@@ -175,6 +294,7 @@ export class WorldSystem {
     if (!this.blocks.has(k)) return false;
     this.setBlockInternal(x, y, z, 0);
     this.markChunkAndNeighborsDirty(x, z);
+    this.wakeNearbyFluids(x, y, z); // Trigger Water/Lava flow automatically!
     return true;
   }
 
@@ -188,14 +308,13 @@ export class WorldSystem {
   }
 
   clear() {
-    for (const ck of Array.from(this.activeChunks.keys())) {
-      this.unloadChunk(ck);
-    }
+    for (const ck of Array.from(this.activeChunks.keys())) this.unloadChunk(ck);
     this.blocks.clear();
     this.chunkData.clear();
     this.dirtyChunks.clear();
     this.baseTerrainMap.clear();
     this.lightBlocks.clear();
+    this.fluidQueue.clear();
     this.lastPlayerChunkKey = '';
     for (const p of this.pointLightPool) {
       p.light.visible = false;
@@ -229,9 +348,7 @@ export class WorldSystem {
         }
 
         if (h < this.waterLevel) {
-          for (let y = h + 1; y <= this.waterLevel; y++) {
-            this.setBlockInternal(x, y, z, 35);
-          }
+          for (let y = h + 1; y <= this.waterLevel; y++) this.setBlockInternal(x, y, z, 35);
         }
       }
     }
@@ -254,12 +371,9 @@ export class WorldSystem {
     ];
     for (const t of trees) {
       const th = this.getBaseTerrainHeight(t.x, t.z);
-      if (th > this.waterLevel + 1) {
-        this.buildTree(t.x, th + 1, t.z, t.type);
-      }
+      if (th > this.waterLevel + 1) this.buildTree(t.x, th + 1, t.z, t.type);
     }
 
-    // Load initial 6 nearest chunks around spawn
     this.updateActiveChunks(new THREE.Vector3(0.5, 10, 3.5), true);
   }
 
@@ -301,16 +415,14 @@ export class WorldSystem {
     this.setBlockInternal(cx - 2, floorY + 2, cz + w + 1, 38);
     this.setBlockInternal(cx + 2, floorY + 2, cz + w + 1, 38);
 
-    const cfX = cx + 2;
-    const cfZ = cz + w + 4;
+    const cfX = cx + 2, cfZ = cz + w + 4;
     const cfY = this.getBaseTerrainHeight(cfX, cfZ);
     this.setBlockInternal(cfX, cfY + 1, cfZ, 42);
     this.setBlockInternal(cfX - 1, cfY + 1, cfZ, 13);
   }
 
   buildLakeBridge() {
-    const bz = 8;
-    const by = this.waterLevel + 1;
+    const bz = 8, by = this.waterLevel + 1;
     for (let x = 2; x <= 16; x++) {
       const arch = Math.round(Math.sin(((x - 2) / 14) * Math.PI) * 1.6);
       const y = by + arch;
@@ -401,9 +513,7 @@ export class WorldSystem {
         for (let dz = -r; dz <= r; dz++) {
           if (Math.abs(dx) === r && Math.abs(dz) === r && dy >= 0) continue;
           const ly = baseY + height - 1 + dy;
-          if (!this.getBlock(tx + dx, ly, tz + dz)) {
-            this.setBlockInternal(tx + dx, ly, tz + dz, leafId);
-          }
+          if (!this.getBlock(tx + dx, ly, tz + dz)) this.setBlockInternal(tx + dx, ly, tz + dz, leafId);
         }
       }
     }
@@ -420,9 +530,6 @@ export class WorldSystem {
     return true;
   }
 
-  /**
-   * Builds InstancedMeshes ONLY for a single 8x8 chunk
-   */
   buildChunkMesh(ck) {
     this.unloadChunk(ck);
     const blockKeys = this.chunkData.get(ck);
@@ -505,11 +612,6 @@ export class WorldSystem {
     this.activeChunks.set(ck, { group, meshes, waterMesh });
   }
 
-  /**
-   * Minecraft-Style Dynamic Chunk Streaming:
-   * Keeps ONLY the 6 nearest chunks around the player loaded & scanned.
-   * As the player walks, new chunks ahead load and old chunks behind unload!
-   */
   updateActiveChunks(playerPos, force = false) {
     const pcx = Math.floor(playerPos.x / this.chunkSize);
     const pcz = Math.floor(playerPos.z / this.chunkSize);
@@ -517,7 +619,6 @@ export class WorldSystem {
     if (!force && currentKey === this.lastPlayerChunkKey) return;
     this.lastPlayerChunkKey = currentKey;
 
-    // Score every existing chunk by distance to player
     const scored = [];
     for (const ck of this.chunkData.keys()) {
       const [cx, cz] = ck.split(',').map(Number);
@@ -530,12 +631,10 @@ export class WorldSystem {
 
     const desired = new Set(scored.slice(0, this.maxActiveChunks).map((s) => s.ck));
 
-    // Unload chunks left behind
     for (const ck of Array.from(this.activeChunks.keys())) {
       if (!desired.has(ck)) this.unloadChunk(ck);
     }
 
-    // Load new chunks ahead
     for (const ck of desired) {
       if (!this.activeChunks.has(ck)) {
         this.buildChunkMesh(ck);
@@ -547,15 +646,12 @@ export class WorldSystem {
   rebuildDirtyMeshes() {
     if (this.dirtyChunks.size === 0) return;
     for (const ck of this.dirtyChunks) {
-      if (this.activeChunks.has(ck)) {
-        this.buildChunkMesh(ck);
-      }
+      if (this.activeChunks.has(ck)) this.buildChunkMesh(ck);
     }
     this.dirtyChunks.clear();
   }
 
   getRaycastMeshes() {
-    // Only scan blocks inside the currently active 6 chunks!
     const list = [];
     for (const entry of this.activeChunks.values()) {
       for (const m of entry.meshes) list.push(m);
@@ -620,4 +716,3 @@ export class WorldSystem {
     }
   }
 }
-
